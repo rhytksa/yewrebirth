@@ -123,27 +123,29 @@ function findChoiceOutline(image) {
   // The selection outline is pale lavender, unlike the blue window borders.
   const pale=(x,y)=>{
     const k=pixelRows[y]+pixelColumns[x], r=d[k],g=d[k+1],b=d[k+2];
-    return r>=165 && g>=145 && b>=165 && r>=g+3 && b>=g+3 && Math.abs(r-b)<60;
+    return r>=155 && g>=135 && b>=155 && r>=g-4 && b>=g-4 && Math.abs(r-b)<65;
   };
   const lines=[];
   for(let y=0;y<gameHeight;y++){
     let start=-1;
     for(let x=0;x<=gameWidth;x++){
       if(x<gameWidth && pale(x,y)){if(start<0)start=x;}
-      else if(start>=0){if(x-start>=24)lines.push({y,left:start,right:x-1});start=-1;}
+      else if(start>=0){if(x-start>=20)lines.push({y,left:start,right:x-1});start=-1;}
     }
   }
   let best=null;
   for(const a of lines)for(const b of lines){
     const h=b.y-a.y;
-    if(h<10||h>30||Math.abs(a.left-b.left)>2||Math.abs(a.right-b.right)>2)continue;
+    if(h<8||h>30||Math.abs(a.left-b.left)>2||Math.abs(a.right-b.right)>2)continue;
     let l=0,rr=0;
     for(let y=a.y;y<=b.y;y++){
       if(pale(a.left,y)||pale(Math.min(a.left+1,319),y))l++;
       if(pale(a.right,y)||pale(Math.max(a.right-1,0),y))rr++;
     }
-    if(l<(h+1)*.8||(a.right<318&&rr<(h+1)*.8))continue;
-    const score=(a.right-a.left)*2+l+rr;
+    if(l<(h+1)*.65||(a.right<318&&rr<(h+1)*.65))continue;
+    const k=pixelRows[a.y]+pixelColumns[Math.floor((a.left+a.right)/2)];
+    const lavender=d[k]+d[k+2]-2*d[k+1];
+    const score=lavender*20+l+rr+Math.min(60,a.right-a.left);
     if(!best||score>best.score)best={left:a.left,right:a.right,top:a.y,bottom:b.y,score};
   }
   return best;
@@ -159,16 +161,16 @@ function saveSlotBands(image) {
       const k=pixelRows[y]+pixelColumns[x];
       if(d[k]>160&&d[k+1]>180&&d[k+2]>180)n++;
     }
-    if(n>=74){if(lines.length&&y-lines[lines.length-1].end<=3)lines[lines.length-1].end=y;else lines.push({start:y,end:y});}
+    if(n>=65){if(lines.length&&y-lines[lines.length-1].end<=3)lines[lines.length-1].end=y;else lines.push({start:y,end:y});}
   }
   const bands=[];
   for(let i=0;i+1<lines.length;i++){
     const top=lines[i].end+1,bottom=lines[i+1].start-1;
-    if(bottom-top>=48&&bottom-top<=72)bands.push({top,bottom});
+    if(bottom-top>=46&&bottom-top<=76)bands.push({top,bottom});
   }
   if(bands.length&&gameHeight-lines[lines.length-1].end>=24){
     const top=lines[lines.length-1].end+1;
-    if(gameHeight-top<=72)bands.push({top,bottom:gameHeight-1});
+    if(gameHeight-top<=76)bands.push({top,bottom:gameHeight-1});
   }
   return bands.length>=2?bands:[];
 }
@@ -223,13 +225,13 @@ function hasDialogueText(image){
       let hit=false;
       for(let y=top;y<Math.min(top+16,240);y++){
         const k=pixelRows[y]+pixelColumns[x],r=d[k],g=d[k+1],b=d[k+2];
-        if(r>160&&g>175&&b>185){bright++;hit=true;}
-        if(b>145&&b-r>30&&g-r>12){blue++;hit=true;}
+        if(r>115&&g>130&&b>150&&b>=r-5){bright++;hit=true;}
+        if(b>105&&b-r>12&&g-r>4){blue++;hit=true;}
       }
       if(hit&&!inGroup)groups++;
       inGroup=hit;
     }
-    if(bright>=20&&blue>=12&&groups>=4)return true;
+    if(bright>=12&&blue>=5&&groups>=3)return true;
   }
   return false;
 }
@@ -285,7 +287,7 @@ function createPointInput({patterns, readFrame, readFrameVersion, holdKey, relea
       timer = setTimeout(step, 22);
       return;
     }
-    if (hasGameWindow(frame)) return cancel();
+    if (hasGameWindow(frame) || hasDialogueText(frame)) return cancel();
     if (journey.direction) {
       const moved = movingFrom(frame,patterns,journey.previous,journey.direction);
       if (!moved && now - journey.sent < 420) {
@@ -332,7 +334,7 @@ function createPointInput({patterns, readFrame, readFrameVersion, holdKey, relea
     cancel,
     tap(x,y) {
       const frame = readFrame();
-      if (!frame || hasGameWindow(frame) || !findPointCursor(frame,patterns)) return false;
+      if (!frame || hasGameWindow(frame) || hasDialogueText(frame) || !findPointCursor(frame,patterns)) return false;
       const now = performance.now();
       journey = {
         target:{x:Math.min(columns - 1,Math.max(0,Math.floor(x / tileSize))), y:Math.min(rows - 1,Math.max(0,Math.floor(y / tileSize)))},
@@ -866,12 +868,13 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     if (gesture.direction) releaseKey(gesture.direction, type === 'pointerup');
     if (type === 'pointerup' && !gesture.dragged && !gesture.cancelled) {
       const bounds = canvas.getBoundingClientRect();
-      const x = (event.clientX - bounds.left) * 320 / bounds.width;
-      const y = (event.clientY - bounds.top) * 240 / bounds.height;
+      const scale = Math.min(bounds.width / gameWidth, bounds.height / gameHeight);
+      const x = (event.clientX - bounds.left - (bounds.width-gameWidth*scale)/2)/scale;
+      const y = (event.clientY - bounds.top - (bounds.height-gameHeight*scale)/2)/scale;
       if (tapChoice(x,y)) { gesture = null; return; }
       if (frame && (hasGameWindow(frame) || hasDialogueText(frame))) { pulseKey('Space'); gesture = null; return; }
       const moved = pointInput?.tap(x, y);
-      if (!moved && (!hasMoveMenu || (frame && hasGameWindow(frame)))) pulseKey('Space');
+      if (!moved) pulseKey('Space');
     }
     gesture = null;
   });
