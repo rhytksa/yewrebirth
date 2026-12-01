@@ -74,6 +74,18 @@ button:focus-visible{outline:2px solid #fff;outline-offset:3px}
  #play-tools button{min-height:37px}
 }
 @media(orientation:landscape) and (hover:hover) and (pointer:fine){#touch-hint{display:none}}
+
+/* Horror landing screen: CSS-only, no external assets or game changes. */
+#app:not([data-state="playing"]){isolation:isolate}
+#app:not([data-state="playing"])::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 50% 40%,transparent 0%,rgba(0,0,0,.35) 38%,#050506 95%),linear-gradient(115deg,#08090b 10%,#23272a 49.7%,#131619 50%,#08090b 90%);background-color:#08090b}
+#app:not([data-state="playing"])::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(0,0,0,.09) 3px 4px),radial-gradient(ellipse at 50% 85%,rgba(88,13,18,.22),transparent 55%)}
+#intro{background:rgba(12,13,15,.86);border-color:#393334;border-radius:6px;box-shadow:0 24px 90px #000a,inset 0 1px 0 #ffffff08}
+#intro h1{color:#e9e4df;font-family:Georgia,"Times New Roman",serif;font-weight:600;letter-spacing:.015em;text-shadow:0 2px 16px #000,1px 0 0 #66383a}
+#intro p{color:#aaa5a2}
+#start{background:#632d32;color:#fff0e8;border:1px solid #925157;border-radius:4px;transition:background .2s}
+#start:hover{background:#813b42}
+#app:not([data-state="playing"]) .brand span{color:#a58e8e}
+@media(prefers-reduced-motion:reduce){#start{transition:none}}
 </style>
 </head>
 <body>
