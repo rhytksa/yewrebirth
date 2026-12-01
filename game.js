@@ -113,6 +113,88 @@ function hasGameWindow(frame) {
   return false;
 }
 
+
+// Locate the pale rectangular selection outline in the original 320x240 frame.
+// Message text alone is not sufficient evidence of a selectable menu.
+function findChoiceOutline(image) {
+  if (!image?.width || !image.height) return null;
+  preparePointFrame(image);
+  const d = image.data;
+  const pale = (x,y) => {
+    const k = pixelRows[y] + pixelColumns[x];
+    return d[k] >= 165 && d[k+1] >= 155 && d[k+2] >= 165 &&
+      Math.max(d[k],d[k+1],d[k+2])-Math.min(d[k],d[k+1],d[k+2]) <= 65;
+  };
+  const lines = [];
+  for (let y=0;y<gameHeight;y++) {
+    let start=-1;
+    for (let x=0;x<=gameWidth;x++) {
+      if (x<gameWidth && pale(x,y)) { if(start<0) start=x; }
+      else if(start>=0) {
+        if(x-start>=96) lines.push({y,left:start,right:x-1});
+        start=-1;
+      }
+    }
+  }
+  let best=null;
+  for(const a of lines) for(const b of lines) {
+    const h=b.y-a.y;
+    if(h<12 || h>32 || Math.abs(a.left-b.left)>2 || Math.abs(a.right-b.right)>2) continue;
+    let left=0,right=0;
+    for(let y=a.y;y<=b.y;y++) {
+      if(pale(a.left,y)||pale(Math.min(a.left+1,319),y)) left++;
+      if(pale(a.right,y)||pale(Math.max(a.right-1,0),y)) right++;
+    }
+    if(left<(h+1)*.85 || (a.right<318 && right<(h+1)*.85)) continue;
+    const score=(a.right-a.left)*2+left+right;
+    if(!best || score>best.score) best={left:a.left,right:a.right,top:a.y,bottom:b.y,score};
+  }
+  return best;
+}
+
+let choiceTimer;
+function cancelChoiceTap() {
+  clearTimeout(choiceTimer);
+  choiceTimer=undefined;
+}
+function tapChoice(x,y) {
+  const first=findChoiceOutline(frame);
+  if(!first) return false;
+  cancelChoiceTap();
+  // Consume taps outside the menu rather than accidentally accepting a choice.
+  if(x<first.left || x>first.right) return true;
+  const middle=r=>(r.top+r.bottom)/2;
+  const pitch=first.bottom-first.top;
+  if(y<first.top-pitch*3 || y>first.bottom+pitch*3) return true;
+  let previous=first, attempts=0;
+  const direction=y<first.top?'ArrowUp':'ArrowDown';
+  function advance(r) {
+    if(y>=r.top && y<=r.bottom) {
+      pulseKey('Space');
+      return;
+    }
+    if(++attempts>3) return;
+    if((direction==='ArrowUp' && y>r.bottom)||(direction==='ArrowDown' && y<r.top)) return;
+    previous=r;
+    const version=frameVersion;
+    const deadline=performance.now()+650;
+    pulseKey(direction,75);
+    function observe() {
+      const next=findChoiceOutline(frame);
+      if(!next || performance.now()>deadline) return;
+      const delta=middle(next)-middle(previous);
+      if(frameVersion>version && Math.abs(delta)>=8) {
+        if((direction==='ArrowUp' && delta>0)||(direction==='ArrowDown' && delta<0)) return;
+        if(Math.abs(delta)>pitch*1.65 || Math.abs(next.left-first.left)>3 || Math.abs(next.right-first.right)>3) return;
+        choiceTimer=setTimeout(()=>advance(next),90);
+      } else choiceTimer=setTimeout(observe,35);
+    }
+    choiceTimer=setTimeout(observe,90);
+  }
+  advance(first);
+  return true;
+}
+
 const pointDirections = [
   {x:1,y:0,code:'ArrowRight'}, {x:-1,y:0,code:'ArrowLeft'},
   {x:0,y:1,code:'ArrowDown'}, {x:0,y:-1,code:'ArrowUp'},
@@ -482,7 +564,7 @@ class GameRequest {
     else if (this.method === 'GET') result = await gameFiles.get(path)?.async('arraybuffer');
     if (this.aborted) return;
     if (result && path.endsWith('.lmu')) {
-      pointInput?.cancel();
+      cancelChoiceTap(); pointInput?.cancel();
       let adapted;
       try {
         adapted = addMoveShortcut(result);
@@ -542,7 +624,7 @@ async function startGame() {
       gameLog: message => {
         const map = /^Loaded Map (Map\d+\.lmu)$/i.exec(message);
         if (!map) return;
-        pointInput?.cancel();
+        cancelChoiceTap(); pointInput?.cancel();
         hasMoveMenu = moveMenuMaps.has(map[1].toLowerCase());
         moveShortcut.disabled = !hasMoveMenu;
       },
@@ -624,14 +706,14 @@ if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
 }
 function openMoveMenu() {
   if (!gameReady || !hasMoveMenu || (frame && hasGameWindow(frame))) return;
-  pointInput?.cancel();
+  cancelChoiceTap(); pointInput?.cancel();
   focusGame();
   pulseKey('Digit4',130);
 }
 
 moveShortcut.addEventListener('click',openMoveMenu);
 window.addEventListener('keydown', event => {
-  if (event.isTrusted) pointInput?.cancel();
+  if (event.isTrusted) { cancelChoiceTap(); pointInput?.cancel(); }
   if (player && event.code === 'KeyM' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
     openMoveMenu();
@@ -708,7 +790,7 @@ const longPressDelay = 500;
 canvas.addEventListener('pointerdown', event => {
   if (!gameReady || event.button !== 0 || gesture) return;
   event.preventDefault();
-  pointInput?.cancel();
+  cancelChoiceTap(); pointInput?.cancel();
   focusGame();
   canvas.setPointerCapture(event.pointerId);
   gesture = {id:event.pointerId, x:event.clientX, y:event.clientY, direction:null, dragged:false};
@@ -747,6 +829,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       const bounds = canvas.getBoundingClientRect();
       const x = (event.clientX - bounds.left) * 320 / bounds.width;
       const y = (event.clientY - bounds.top) * 240 / bounds.height;
+      if (tapChoice(x,y)) { gesture = null; return; }
       const moved = pointInput?.tap(x, y);
       if (!moved && (!hasMoveMenu || (frame && hasGameWindow(frame)))) pulseKey('Space');
     }
@@ -760,7 +843,7 @@ controls.addEventListener('pointerdown', event => {
   const button = event.target.closest('button[data-code]');
   if (!button || event.button !== 0) return;
   event.preventDefault();
-  pointInput?.cancel();
+  cancelChoiceTap(); pointInput?.cancel();
   focusGame();
   const contact = {button:null, directions:button.closest('.dpad')};
   contacts.set(event.pointerId, contact);
@@ -791,7 +874,7 @@ window.addEventListener('blur', () => {
   }
   held.clear();
   contacts.clear();
-  pointInput?.cancel();
+  cancelChoiceTap(); pointInput?.cancel();
   if (gesture) clearTimeout(gesture.timer);
   gesture = null;
   controls.querySelectorAll('.active').forEach(button => button.classList.remove('active'));
