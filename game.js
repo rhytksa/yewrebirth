@@ -428,9 +428,12 @@ function loadRuntime() {
     if (zipScript?.tagName !== 'SCRIPT' || playerScript?.tagName !== 'SCRIPT') {
       throw new Error('EasyRPG runtime is incomplete');
     }
-    for (const vendor of [zipScript, playerScript]) {
+    // The bundled frame observer runs on SDL's 2D blit path, so WebGL
+    // devices also need the software renderer to support point navigation.
+    const playerSource = playerScript.textContent.replace('var ENV={};', 'var ENV={SDL_RENDER_DRIVER:"software"};');
+    for (const source of [zipScript.textContent, playerSource]) {
       const script = document.createElement('script');
-      script.text = vendor.textContent;
+      script.text = source;
       document.head.append(script);
     }
     return decodeEmbedded(wasm.textContent.trim());
