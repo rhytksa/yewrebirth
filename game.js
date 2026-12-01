@@ -119,80 +119,119 @@ function hasGameWindow(frame) {
 function findChoiceOutline(image) {
   if (!image?.width || !image.height) return null;
   preparePointFrame(image);
-  const d = image.data;
-  const pale = (x,y) => {
-    const k = pixelRows[y] + pixelColumns[x];
-    return d[k] >= 165 && d[k+1] >= 155 && d[k+2] >= 165 &&
-      Math.max(d[k],d[k+1],d[k+2])-Math.min(d[k],d[k+1],d[k+2]) <= 65;
+  const d=image.data;
+  // The selection outline is pale lavender, unlike the blue window borders.
+  const pale=(x,y)=>{
+    const k=pixelRows[y]+pixelColumns[x], r=d[k],g=d[k+1],b=d[k+2];
+    return r>=165 && g>=145 && b>=165 && r>=g+3 && b>=g+3 && Math.abs(r-b)<60;
   };
-  const lines = [];
-  for (let y=0;y<gameHeight;y++) {
+  const lines=[];
+  for(let y=0;y<gameHeight;y++){
     let start=-1;
-    for (let x=0;x<=gameWidth;x++) {
-      if (x<gameWidth && pale(x,y)) { if(start<0) start=x; }
-      else if(start>=0) {
-        if(x-start>=96) lines.push({y,left:start,right:x-1});
-        start=-1;
-      }
+    for(let x=0;x<=gameWidth;x++){
+      if(x<gameWidth && pale(x,y)){if(start<0)start=x;}
+      else if(start>=0){if(x-start>=24)lines.push({y,left:start,right:x-1});start=-1;}
     }
   }
   let best=null;
-  for(const a of lines) for(const b of lines) {
+  for(const a of lines)for(const b of lines){
     const h=b.y-a.y;
-    if(h<12 || h>32 || Math.abs(a.left-b.left)>2 || Math.abs(a.right-b.right)>2) continue;
-    let left=0,right=0;
-    for(let y=a.y;y<=b.y;y++) {
-      if(pale(a.left,y)||pale(Math.min(a.left+1,319),y)) left++;
-      if(pale(a.right,y)||pale(Math.max(a.right-1,0),y)) right++;
+    if(h<10||h>30||Math.abs(a.left-b.left)>2||Math.abs(a.right-b.right)>2)continue;
+    let l=0,rr=0;
+    for(let y=a.y;y<=b.y;y++){
+      if(pale(a.left,y)||pale(Math.min(a.left+1,319),y))l++;
+      if(pale(a.right,y)||pale(Math.max(a.right-1,0),y))rr++;
     }
-    if(left<(h+1)*.85 || (a.right<318 && right<(h+1)*.85)) continue;
-    const score=(a.right-a.left)*2+left+right;
-    if(!best || score>best.score) best={left:a.left,right:a.right,top:a.y,bottom:b.y,score};
+    if(l<(h+1)*.8||(a.right<318&&rr<(h+1)*.8))continue;
+    const score=(a.right-a.left)*2+l+rr;
+    if(!best||score>best.score)best={left:a.left,right:a.right,top:a.y,bottom:b.y,score};
   }
   return best;
 }
 
-let choiceTimer;
-function cancelChoiceTap() {
-  clearTimeout(choiceTimer);
-  choiceTimer=undefined;
-}
-function tapChoice(x,y) {
-  const first=findChoiceOutline(frame);
-  if(!first) return false;
-  cancelChoiceTap();
-  // Consume taps outside the menu rather than accidentally accepting a choice.
-  if(x<first.left || x>first.right) return true;
-  const middle=r=>(r.top+r.bottom)/2;
-  const pitch=first.bottom-first.top;
-  if(y<first.top-pitch*3 || y>first.bottom+pitch*3) return true;
-  let previous=first, attempts=0;
-  const direction=y<first.top?'ArrowUp':'ArrowDown';
-  function advance(r) {
-    if(y>=r.top && y<=r.bottom) {
-      pulseKey('Space');
-      return;
+function saveSlotBands(image) {
+  if(!image)return [];
+  preparePointFrame(image);
+  const d=image.data, lines=[];
+  for(let y=0;y<gameHeight;y++){
+    let n=0;
+    for(let x=4;x<316;x+=4){
+      const k=pixelRows[y]+pixelColumns[x];
+      if(d[k]>160&&d[k+1]>180&&d[k+2]>180)n++;
     }
-    if(++attempts>3) return;
-    if((direction==='ArrowUp' && y>r.bottom)||(direction==='ArrowDown' && y<r.top)) return;
-    previous=r;
-    const version=frameVersion;
-    const deadline=performance.now()+650;
+    if(n>=74){if(lines.length&&y-lines[lines.length-1].end<=3)lines[lines.length-1].end=y;else lines.push({start:y,end:y});}
+  }
+  const bands=[];
+  for(let i=0;i+1<lines.length;i++){
+    const top=lines[i].end+1,bottom=lines[i+1].start-1;
+    if(bottom-top>=48&&bottom-top<=72)bands.push({top,bottom});
+  }
+  if(bands.length&&gameHeight-lines[lines.length-1].end>=24){
+    const top=lines[lines.length-1].end+1;
+    if(gameHeight-top<=72)bands.push({top,bottom:gameHeight-1});
+  }
+  return bands.length>=2?bands:[];
+}
+
+let choiceTimer;
+function cancelChoiceTap(){clearTimeout(choiceTimer);choiceTimer=undefined;}
+function tapChoice(x,y){
+  const first=findChoiceOutline(frame);
+  if(!first)return false;
+  cancelChoiceTap();
+  const bands=saveSlotBands(frame);
+  const mid=r=>(r.top+r.bottom)/2;
+  const bandAt=(v)=>bands.findIndex(b=>v>=b.top&&v<=b.bottom);
+  const saveMode=bandAt(mid(first))>=0 && first.right-first.left<100;
+  const targetBand=saveMode?bandAt(y):-1;
+  if(saveMode?targetBand<0:(x<first.left||x>first.right))return true;
+  const pitch=first.bottom-first.top+1;
+  if(!saveMode&&(y<first.top-pitch*3||y>first.bottom+pitch*3))return true;
+  const direction=(saveMode?targetBand<bandAt(mid(first)):y<first.top)?'ArrowUp':'ArrowDown';
+  let attempts=0;
+  function advance(r){
+    if(saveMode?bandAt(mid(r))===targetBand:y>=r.top&&y<=r.bottom){pulseKey('Space');return;}
+    if(++attempts>3)return;
+    const above=saveMode?targetBand<bandAt(mid(r)):y<r.top;
+    if(above!==(direction==='ArrowUp'))return;
+    const version=frameVersion,deadline=performance.now()+750;
     pulseKey(direction,75);
-    function observe() {
+    function observe(){
+      if(performance.now()>deadline)return;
       const next=findChoiceOutline(frame);
-      if(!next || performance.now()>deadline) return;
-      const delta=middle(next)-middle(previous);
-      if(frameVersion>version && Math.abs(delta)>=8) {
-        if((direction==='ArrowUp' && delta>0)||(direction==='ArrowDown' && delta<0)) return;
-        if(Math.abs(delta)>pitch*1.65 || Math.abs(next.left-first.left)>3 || Math.abs(next.right-first.right)>3) return;
+      if(next&&frameVersion>version&&Math.abs(mid(next)-mid(r))>=8){
+        const delta=mid(next)-mid(r);
+        if((direction==='ArrowUp'?delta>0:delta<0)||Math.abs(delta)>(saveMode?80:pitch*1.65)||Math.abs(next.left-first.left)>3||Math.abs(next.right-first.right)>3)return;
         choiceTimer=setTimeout(()=>advance(next),90);
-      } else choiceTimer=setTimeout(observe,35);
+      }else choiceTimer=setTimeout(observe,35);
     }
     choiceTimer=setTimeout(observe,90);
   }
   advance(first);
   return true;
+}
+
+// Transparent dialogue windows have no long horizontal border. Detect the
+// game's blue-white glyph clusters in the lower message area.
+function hasDialogueText(image){
+  if(!image)return false;
+  preparePointFrame(image);
+  const d=image.data;
+  for(let top=116;top<225;top+=4){
+    let bright=0,blue=0,groups=0,inGroup=false;
+    for(let x=8;x<312;x++){
+      let hit=false;
+      for(let y=top;y<Math.min(top+16,240);y++){
+        const k=pixelRows[y]+pixelColumns[x],r=d[k],g=d[k+1],b=d[k+2];
+        if(r>160&&g>175&&b>185){bright++;hit=true;}
+        if(b>145&&b-r>30&&g-r>12){blue++;hit=true;}
+      }
+      if(hit&&!inGroup)groups++;
+      inGroup=hit;
+    }
+    if(bright>=20&&blue>=12&&groups>=4)return true;
+  }
+  return false;
 }
 
 const pointDirections = [
@@ -830,6 +869,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       const x = (event.clientX - bounds.left) * 320 / bounds.width;
       const y = (event.clientY - bounds.top) * 240 / bounds.height;
       if (tapChoice(x,y)) { gesture = null; return; }
+      if (frame && (hasGameWindow(frame) || hasDialogueText(frame))) { pulseKey('Space'); gesture = null; return; }
       const moved = pointInput?.tap(x, y);
       if (!moved && (!hasMoveMenu || (frame && hasGameWindow(frame)))) pulseKey('Space');
     }
