@@ -62,7 +62,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:3px}
  #controls{position:absolute;inset:0;display:block;width:auto;padding:0;pointer-events:none}
  .dpad,.actions,.shortcuts{position:absolute;pointer-events:auto}
  .dpad{bottom:max(10px,env(safe-area-inset-bottom));left:max(10px,env(safe-area-inset-left));--key-size:clamp(28px,5vw,45px)}
- .actions{right:max(10px,env(safe-area-inset-right));bottom:calc(max(10px,env(safe-area-inset-bottom)) + 85px);max-width:128px}
+ .actions{right:max(10px,env(safe-area-inset-right));bottom:calc(max(10px,env(safe-area-inset-bottom)) + 85px);max-width:160px}
  .shortcuts{display:grid;grid-template-columns:repeat(2,max-content);gap:4px;bottom:max(10px,env(safe-area-inset-bottom));right:max(10px,env(safe-area-inset-right))}
  #controls .shortcuts button{min-height:36px}
  #touch-hint{position:absolute;left:max(10px,env(safe-area-inset-left));top:max(11px,env(safe-area-inset-top));text-align:left}
@@ -118,7 +118,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:3px}
     <button class="down" type="button" data-code="ArrowDown" aria-label="아래">↓</button>
    </div>
    <div class="actions">
-    <button type="button" data-code="Escape">취소</button>
+    <button type="button" data-code="Escape" aria-label="아이템 창 열기 또는 취소">아이템 / 취소</button>
     <button type="button" data-code="Space" class="confirm">확인</button>
    </div>
    <div class="shortcuts">
