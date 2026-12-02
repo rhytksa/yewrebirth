@@ -86,6 +86,24 @@ button:focus-visible{outline:2px solid #fff;outline-offset:3px}
 #start:hover{background:#813b42}
 #app:not([data-state="playing"]) .brand span{color:#a58e8e}
 @media(prefers-reduced-motion:reduce){#start{transition:none}}
+
+/* Separate directional controls from shortcuts to reduce accidental phone taps. */
+#controls .shortcuts{gap:8px}
+#controls .shortcuts button[data-code="Digit1"]{order:2}
+#controls .shortcuts .speed{order:3}
+#controls .dpad #move-shortcut{font-size:.72rem}
+@media (orientation:portrait){
+ #controls{column-gap:20px;row-gap:14px}
+ #controls .shortcuts{justify-self:end;justify-content:flex-end;max-width:100%;padding-left:12px;margin-top:6px}
+}
+@media (orientation:landscape){
+ #controls .shortcuts{gap:8px}
+ #controls .shortcuts button[data-code="Digit1"]{grid-column:2;grid-row:1;order:0}
+ #controls .shortcuts button[data-code="Digit2"]{grid-column:1;grid-row:1}
+ #controls .shortcuts button[data-code="Digit3"]{grid-column:1;grid-row:2}
+ #controls .shortcuts .speed{grid-column:2;grid-row:2}
+ #controls .actions{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 96px)}
+}
 </style>
 </head>
 <body>
