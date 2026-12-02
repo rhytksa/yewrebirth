@@ -40,7 +40,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .dpad #move-shortcut{grid-column:2;grid-row:2;background:rgba(51,77,55,.88);font-size:.72rem;font-weight:700}
 .dpad #move-shortcut:disabled{opacity:.45;cursor:default}
 .actions,.shortcuts,.speed{display:flex;align-items:center;justify-content:center;gap:6px}
-.actions{flex-wrap:wrap}
+.actions{display:grid;grid-template-columns:repeat(2,auto)}
+.actions [data-code="Digit1"]{grid-column:2;justify-self:end}
 .shortcuts{grid-column:1/-1;flex-wrap:wrap}
 #controls button,#play-tools button,#reset{border:1px solid #627069;background:rgba(28,37,33,.75);color:#edf5ee;border-radius:9px;min-width:42px;min-height:40px;padding:0 8px;font-size:.76rem;touch-action:none;-webkit-tap-highlight-color:transparent}
 #play-tools button,#reset{min-height:34px}
@@ -120,9 +121,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:3px}
    <div class="actions">
     <button type="button" data-code="Escape" aria-label="아이템 창 열기 또는 취소">아이템 / 취소</button>
     <button type="button" data-code="Space" class="confirm">확인</button>
+    <button type="button" data-code="Digit1">휴대폰</button>
    </div>
    <div class="shortcuts">
-    <button type="button" data-code="Digit1">휴대폰</button>
     <button type="button" data-code="Digit2">손전등</button>
     <button type="button" data-code="Digit3">지도</button>
     <div class="speed" aria-label="이동 속도">
