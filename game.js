@@ -467,12 +467,36 @@ function polishMapDialogue(buffer){
   return Uint8Array.from(output).buffer;
 }
 
-const movePrompt = [190,238,181,240,183,206,32,192,204,181,191]; // 어디로 이동 in CP949
+const eventTextDecoder = new TextDecoder('euc-kr');
+const movePrompt = /^(?:어디로\s*이동|밖으로\s*나가시겠습니까|돌아가시겠습니까)/;
 const shortcutVariable = 101; // The original database defines variables 1–100.
 
-function hasMovePrompt(commands) {
-  return commands?.some((byte,index) => byte === movePrompt[0] &&
-    movePrompt.every((character,offset) => commands[index + offset] === character));
+// Room menus are off-map events whose page asks where to go, offers a choice
+// list and then transfers the player. Match that shape, so wording variants
+// and maps with several pages are recognised instead of one fixed phrase.
+function isMovePage(page) {
+  const bytes = page.get(0x34);
+  if (!bytes || lcfFieldNumber(page, 0x21) !== 0) return false;
+  const reader = {bytes, offset:0};
+  let prompt = false;
+  let choice = false;
+  let transfer = false;
+  while (reader.offset < bytes.length) {
+    const code = lcfInteger(reader);
+    lcfInteger(reader); // Indentation.
+    const size = lcfInteger(reader);
+    const start = reader.offset;
+    reader.offset += size;
+    if (code === 10110 || code === 20110) {
+      prompt ||= movePrompt.test(eventTextDecoder.decode(bytes.subarray(start,reader.offset)).trim());
+    }
+    choice ||= code === 10140;
+    transfer ||= code === 10810;
+    if (prompt && choice && transfer) return true;
+    const parameters = lcfInteger(reader);
+    for (let i = 0; i < parameters; i++) lcfInteger(reader);
+  }
+  return false;
 }
 
 function eventCommand(code,indent,parameters) {
@@ -504,9 +528,10 @@ function addMoveShortcut(buffer) {
   if (!map.has(0x51)) return null;
   const events = lcfObjects(map.get(0x51));
   for (const [eventId,event] of events) {
-    if (lcfFieldNumber(event,2) !== 0 || ![7,14].includes(lcfFieldNumber(event,3))) continue;
+    // The menu event sits off the map at x=0, on row 7 or 14.
+    if (lcfFieldNumber(event,2) !== 0 || ![7,14].includes(lcfFieldNumber(event,3)) || !event.has(5)) continue;
     const pages = lcfObjects(event.get(5));
-    if (!pages.length || !pages.every(([,page]) => hasMovePrompt(page.get(0x34)))) continue;
+    if (!pages.length || !pages.every(([,page]) => isMovePage(page))) continue;
     const adapter = new Map([
       [1,[77,111,118,101,32,104,111,116,107,101,121]],
       [5,lcfArray(pages.map(([pageId,page]) => makeShortcutPage(page,eventId,pageId)))],
@@ -579,7 +604,7 @@ async function loadZip(bytes, dialogueUpdate) {
   if (![...selected.keys()].some(name => /^map\d+\.lmu$/.test(name))) {
     throw new Error('ZIP에서 맵 파일을 찾을 수 없습니다.');
   }
-  for (const entry of dialogueUpdate.file(/^map\d+\.lmu$/i)) {
+  for (const entry of dialogueUpdate.file(/^(?:map\d+\.lmu|rpg_rt\.ldb)$/i)) {
     const key = entry.name.toLowerCase();
     if (selected.has(key)) selected.set(key, entry);
   }
