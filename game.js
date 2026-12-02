@@ -752,18 +752,95 @@ async function startGame() {
 }
 
 function restoreOriginalSaves(fs, canPersist) {
-  // Never seed saves from the distribution. Remove only a byte-for-byte
-  // unchanged copy previously imported from the bundled ZIP.
+  // Remove only unchanged distribution saves, never a user's own save.
   const marker = 'Save/.bundled-saves-removed-v1';
-  if (fs.analyzePath(marker).exists) return;
-  for (const [name, bytes] of originalSaves) {
-    const path = `Save/${name}`;
-    if (!fs.analyzePath(path).exists) continue;
-    const current = fs.readFile(path);
-    if (current.length === bytes.length && current.every((b,i)=>b===bytes[i])) fs.unlink(path);
+  if (!fs.analyzePath(marker).exists) {
+    for (const [name, bytes] of originalSaves) {
+      const path = 'Save/' + name;
+      if (!fs.analyzePath(path).exists) continue;
+      const current = fs.readFile(path);
+      if (current.length === bytes.length && current.every((v,i)=>v===bytes[i])) fs.unlink(path);
+    }
+    fs.writeFile(marker, '1');
   }
-  fs.writeFile(marker, '1');
-  if (canPersist) fs.syncfs(false, error => { if (error) console.warn(error); });
+  // Independent synchronous browser backup: survives a missed IDBFS flush.
+  const key = 'yew-rebirth:saves:v1:';
+  const valid = /^Save\d{2}\.lsd$/i;
+  const seen = new Map();
+  let storage;
+  try { storage = window.localStorage; } catch (error) { console.warn(error); }
+  function encode(bytes) {
+    let binary = '';
+    for (let i=0;i<bytes.length;i+=8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
+    return btoa(binary);
+  }
+  if (storage) {
+    try {
+      for (let i=0;i<storage.length;i++) {
+        const k=storage.key(i);
+        if (!k?.startsWith(key)) continue;
+        const name=k.slice(key.length);
+        if (!valid.test(name)) continue;
+        const encoded=storage.getItem(k);
+        if (!encoded) continue;
+        const bytes=decodeEmbedded(encoded);
+        if (!bytes.length) continue;
+        const path='Save/'+name;
+        fs.writeFile(path,bytes);
+        seen.set(name,encoded);
+      }
+    } catch(error) { console.warn('Save backup restore failed',error); }
+  }
+  let syncing=false, pending=false;
+  function sync() {
+    if (!canPersist) return;
+    pending=true;
+    if (syncing) return;
+    syncing=true; pending=false;
+    try {
+      fs.syncfs(false,error=>{
+        syncing=false;
+        if(error) console.warn('Save sync failed',error);
+        if(pending) sync();
+      });
+    } catch(error) { syncing=false; console.warn(error); }
+  }
+  function backup() {
+    let changed=false;
+    try {
+      for(const name of fs.readdir('Save')) {
+        if(!valid.test(name)) continue;
+        const bytes=fs.readFile('Save/'+name);
+        if(!bytes.length) continue;
+        const encoded=encode(bytes);
+        if(seen.get(name)===encoded) continue;
+        if(storage) {
+          try { storage.setItem(key+name,encoded); }
+          catch(error) { console.warn('Local save backup failed',error); }
+        }
+        seen.set(name,encoded);
+        changed=true;
+      }
+    } catch(error) { console.warn('Save scan failed',error); }
+    if(changed) sync();
+  }
+  // Close/rename are called after a save file has been written.
+  for(const method of ['close','rename']) {
+    if(typeof fs[method]!=='function') continue;
+    const original=fs[method];
+    fs[method]=function(...args) {
+      const relevant=args.some(arg=>valid.test(String(typeof arg==='string'?arg:arg?.path||'').split('/').pop()));
+      const result=original.apply(this,args);
+      if(relevant) backup();
+      return result;
+    };
+  }
+  backup();
+  sync();
+  window.setInterval(backup,1000);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden) backup();});
+  window.addEventListener('pagehide',backup);
+  if(navigator.storage?.persist) navigator.storage.persist().catch(()=>{});
 }
 
 function decodeEmbedded(data) {
