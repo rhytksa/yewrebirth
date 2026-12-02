@@ -412,6 +412,61 @@ function lcfArray(objects) {
   return output;
 }
 
+
+ // Only edit the string payload of Show Message and Message Continuation.
+ // Keep event opcodes, parameters, branches, page conditions and switches intact.
+const dialogueRules = 'b5b5b5a5c3bc:b5b5b4ebc3bc b6b3beeec6aeb8b0b0cd:b6b3beeeb6dfb8b020b0cd b2a8b8b2c1f7:b2a8b8b2c4a2 c0e1b0dcc0d6b4c2b4d9:c0e1b0dc20c0d6b4d9 c0e1b0dcc0d6:c0e1b0dc20c0d6 bfadb7c1c0d6:bfadb7c120c0d6 beb2b7afc1aec0d6:beb2b7afc1ae20c0d6 b5e9beeec0d6:b5e9beee20c0d6 b5c7beeec0d6:b5c7beee20c0d6 b0c9b7c1c0d6:b0c9b7c120c0d6 b2a8c1aec0d6:b2a8c1ae20c0d6 bab0b4d9b8a5b0c7:bab0b4d9b8a520b0c7 bec8bab8c0ceb4d9:bec820bab8c0ceb4d9 bef8b4c2b0cd:bef8b4c220b0cd c7cabfe4c7d1b0cd:c7cabfe4c7d120b0cd c0d2c0bab0cd:c0d2c0ba20b0cd c1d7c0bab0cd:c1d7c0ba20b0cd bfc0b4c2b0cdb0b0:bfc0b4c220b0cd20b0b0 b0a3b0cdb0b0:b0a320b0cd20b0b0 b0cdb0b0:b0cd20b0b0 b9abbdbcc0cf:b9abbdbc20c0cf b8bbc1bb:b8bb20c1bb bfd6c0ccb7a1:bfd620c0ccb7a1 bfd6c0fab7b1:bfd620c0fab7b1 b5c8b0c5:b5c820b0c5 b5c8b0c7:b5c820b0c7 beeeb5f0b0acbeee:beeeb5f020b0acbeee c7d2bcf6:c7d220bcf6 becbbcf6:becb20bcf6 c8b9b5e620c7cfbfb4bdc0b4cfb4d9:c8b9b5e6c7dfbdc0b4cfb4d9 c8b9b5e6c7cfbfb4bdc0b4cfb4d9:c8b9b5e6c7dfbdc0b4cfb4d9 bdc0b5e6c7cfbfb4bdc0b4cfb4d9:bdc0b5e6c7dfbdc0b4cfb4d9 b9b0b0c720c0d4b4cfb4d9:b9b0b0c7c0d4b4cfb4d9 baf1b9d0b9f8c8a320c0ceb0cd:baf1b9d0b9f8c8a3c0ce20b0cd b4a9b0a120c0ccb7b1c1fe:b4a9b0a120c0ccb7b120c1fe bfadbce820c0ccb4d9:bfadbce8c0ccb4d9 c0e1b0dcc1f820bcadb6f8:c0e1b1e420bcadb6f8 c0a2c1f6:bfd8c1f6 bcb6b5e6:bcb6b6e0 b3aac5b820b3c0b4cfb4d9:b3aac5b8b3c0b4cfb4d9 bcbcb0b3c0c7:bcbc20b0b3c0c7 bcbcb0b3b8a6:bcbc20b0b3b8a6 bfb9b8a6b5e9beee:bfb9b8a620b5e9beee b8eec0cf:b8e7c4a5 b0cd20b0b0bed6:b0cd20b0b0bec6 b8f0bdc020b0b0bed6:b8f0bdc020b0b0bec6 b3adb0fcbfa1bcad20b6b3beeec1f6b8e9:b3adb0a3bfa1bcad20b6b3beeec1f6b8e9 bec6b9ab20b0cdb5b5:bec6b9abb0cdb5b5 89e7:b5c6'.split(' ').map(pair=>pair.split(':').map(hex=>hex.match(/../g).map(v=>parseInt(v,16))));
+function polishDialogueCommands(bytes){
+  const reader={bytes,offset:0},output=[];
+  let changed=false;
+  while(reader.offset<bytes.length){
+    const begin=reader.offset;
+    const op=lcfInteger(reader);
+    lcfInteger(reader);
+    const lengthAt=reader.offset;
+    const len=lcfInteger(reader),start=reader.offset,end=start+len;
+    if(end>bytes.length)throw Error('Invalid message length');
+    reader.offset=end;
+    const count=lcfInteger(reader);
+    for(let i=0;i<count;i++)lcfInteger(reader);
+    if(op!==10110&&op!==20110){for(const b of bytes.subarray(begin,reader.offset))output.push(b);continue;}
+    const edited=[];
+    let modified=false;
+    for(let i=start;i<end;){
+      const rule=dialogueRules.find(([from])=>i+from.length<=end&&from.every((b,j)=>bytes[i+j]===b));
+      if(rule){edited.push(...rule[1]);i+=rule[0].length;modified=true;}
+      else {const width=bytes[i]>=128&&i+1<end?2:1;for(let j=0;j<width;j++)edited.push(bytes[i++]);}
+    }
+    if(!modified){for(const b of bytes.subarray(begin,reader.offset))output.push(b);continue;}
+    changed=true;
+    for(const b of bytes.subarray(begin,lengthAt))output.push(b);
+    output.push(...lcfNumber(edited.length),...edited);
+    for(const b of bytes.subarray(end,reader.offset))output.push(b);
+  }
+  return changed?Uint8Array.from(output):null;
+}
+function polishMapDialogue(buffer){
+  const bytes=new Uint8Array(buffer),start=bytes[0]+1;
+  const map=lcfFields({bytes,offset:start});
+  if(!map.has(0x51))return buffer;
+  const events=lcfObjects(map.get(0x51));let changed=false;
+  for(const [,event] of events){
+    if(!event.has(5))continue;
+    const pages=lcfObjects(event.get(5));let pageChanged=false;
+    for(const [,page] of pages){
+      if(!page.has(0x34))continue;
+      const edited=polishDialogueCommands(page.get(0x34));
+      if(edited){page.set(0x34,edited);page.set(0x33,lcfNumber(edited.length));pageChanged=changed=true;}
+    }
+    if(pageChanged)event.set(5,lcfArray(pages));
+  }
+  if(!changed)return buffer;
+  map.set(0x51,lcfArray(events));
+  const output=Array.from(bytes.subarray(0,start));
+  appendFields(output,map);
+  return Uint8Array.from(output).buffer;
+}
+
 const movePrompt = [190,238,181,240,183,206,32,192,204,181,191]; // 어디로 이동 in CP949
 const shortcutVariable = 101; // The original database defines variables 1–100.
 
@@ -449,7 +504,7 @@ function addMoveShortcut(buffer) {
   if (!map.has(0x51)) return null;
   const events = lcfObjects(map.get(0x51));
   for (const [eventId,event] of events) {
-    if (lcfFieldNumber(event,2) !== 0 || lcfFieldNumber(event,3) !== 14) continue;
+    if (lcfFieldNumber(event,2) !== 0 || ![7,14].includes(lcfFieldNumber(event,3))) continue;
     const pages = lcfObjects(event.get(5));
     if (!pages.length || !pages.every(([,page]) => hasMovePrompt(page.get(0x34)))) continue;
     const adapter = new Map([
@@ -608,6 +663,7 @@ class GameRequest {
       cancelChoiceTap(); pointInput?.cancel();
       let adapted;
       try {
+        result = polishMapDialogue(result);
         adapted = addMoveShortcut(result);
       } catch (error) {
         console.warn('Could not add the move shortcut on this map',error);
@@ -696,11 +752,15 @@ async function startGame() {
 }
 
 function restoreOriginalSaves(fs, canPersist) {
-  const marker = 'Save/.zip-saves-imported';
-  if (fs.analyzePath(marker).exists || !originalSaves.size) return;
+  // Never seed saves from the distribution. Remove only a byte-for-byte
+  // unchanged copy previously imported from the bundled ZIP.
+  const marker = 'Save/.bundled-saves-removed-v1';
+  if (fs.analyzePath(marker).exists) return;
   for (const [name, bytes] of originalSaves) {
     const path = `Save/${name}`;
-    if (!fs.analyzePath(path).exists) fs.writeFile(path, bytes);
+    if (!fs.analyzePath(path).exists) continue;
+    const current = fs.readFile(path);
+    if (current.length === bytes.length && current.every((b,i)=>b===bytes[i])) fs.unlink(path);
   }
   fs.writeFile(marker, '1');
   if (canPersist) fs.syncfs(false, error => { if (error) console.warn(error); });
@@ -746,10 +806,10 @@ if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
   });
 }
 function openMoveMenu() {
-  if (!gameReady || !hasMoveMenu || (frame && hasGameWindow(frame))) return;
+  if (!gameReady || !hasMoveMenu) return;
   cancelChoiceTap(); pointInput?.cancel();
   focusGame();
-  pulseKey('Digit4',130);
+  pulseKey('Digit4',180);
 }
 
 moveShortcut.addEventListener('click',openMoveMenu);
@@ -762,7 +822,7 @@ window.addEventListener('keydown', event => {
   if (player && ['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.code)) event.preventDefault();
 });
 
-const keyboardKeys = { Space:' ', Digit1:'1', Digit2:'2', Digit3:'3', NumpadAdd:'+', NumpadSubtract:'-' };
+const keyboardKeys = { Space:' ', Digit1:'1', Digit2:'2', Digit3:'3', Digit4:'4', NumpadAdd:'+', NumpadSubtract:'-' };
 const contacts = new Map();
 const held = new Map();
 
